@@ -1,3 +1,6 @@
+/* Native seat-contextd integration additions: SPDX-License-Identifier: GPL-3.0-only.
+ * Original seatd transport portions retain the MIT license in LICENSE.
+ * See SOURCE.md and LICENSES/GPL-3.0-only.txt. */
 #define _GNU_SOURCE
 #include <assert.h>
 #include <errno.h>
@@ -19,6 +22,11 @@
 #include "linked_list.h"
 #include "log.h"
 #include "protocol.h"
+
+#ifdef SEAT_CONTEXTD_ENABLED
+#include <seat-context.h>
+const struct seat_impl seat_contextd_impl;
+#endif
 
 #ifdef MULTISEATD_ENABLED
 #include "multiseatd.h"
@@ -168,6 +176,9 @@ static int seatd_connect(void) {
 static struct backend_seatd *backend_seatd_from_libseat_backend(struct libseat *base) {
 	assert(base);
 	bool known = base->impl == &seatd_impl;
+#ifdef SEAT_CONTEXTD_ENABLED
+	known = known || base->impl == &seat_contextd_impl;
+#endif
 #ifdef BUILTIN_ENABLED
 	known = known || base->impl == &builtin_impl;
 #endif
@@ -519,7 +530,11 @@ static struct libseat *_open_seat(const struct libseat_seat_listener *listener, 
 	linked_list_init(&backend->pending_events);
 
 	int res = 0;
-	if (expected_seat != NULL) {
+	if (expected_seat != NULL
+#ifdef SEAT_CONTEXTD_ENABLED
+	    || impl == &seat_contextd_impl
+#endif
+	) {
 		struct timespec now;
 		if (clock_gettime(CLOCK_MONOTONIC, &now) == -1) {
 			res = -errno;
@@ -602,6 +617,34 @@ static struct libseat *multiseatd_open_seat(const struct libseat_seat_listener *
 		return NULL;
 	}
 	return _open_seat(listener, data, fd, &multiseatd_impl, expected_seat);
+}
+#endif
+
+#ifdef SEAT_CONTEXTD_ENABLED
+/* Native integration additions: SPDX-License-Identifier: GPL-3.0-only.
+ * Resolve authority inside the SDK; never consume the launcher's retained FD
+ * or environment. Explicit backend selection above prevents unsafe fallback. */
+static struct libseat *contextd_open_seat(const struct libseat_seat_listener *listener, void *data) {
+	int fd = seat_context_open_seatd();
+	if (fd == -1) {
+		log_errorf("seat-contextd bootstrap refused: %s", seat_context_last_error());
+		return NULL;
+	}
+	int flags = fcntl(fd, F_GETFL);
+	if (flags == -1 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) == -1) {
+		int saved = errno;
+		close(fd);
+		errno = saved;
+		return NULL;
+	}
+	return _open_seat(listener, data, fd, &seat_contextd_impl, NULL);
+}
+
+static int contextd_switch_session(struct libseat *base, int session) {
+	(void)base;
+	(void)session;
+	errno = EOPNOTSUPP;
+	return -1;
 }
 #endif
 
@@ -826,6 +869,20 @@ const struct seat_impl seatd_impl = {
 	.get_fd = get_fd,
 	.dispatch = dispatch,
 };
+
+#ifdef SEAT_CONTEXTD_ENABLED
+const struct seat_impl seat_contextd_impl = {
+	.open_seat = contextd_open_seat,
+	.disable_seat = disable_seat,
+	.close_seat = close_seat,
+	.seat_name = seat_name,
+	.open_device = open_device,
+	.close_device = close_device,
+	.switch_session = contextd_switch_session,
+	.get_fd = get_fd,
+	.dispatch = dispatch,
+};
+#endif
 
 #ifdef MULTISEATD_ENABLED
 const struct seat_impl multiseatd_impl = {

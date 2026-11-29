@@ -124,10 +124,11 @@ server_files = [
 
 with_seatd = get_option('libseat-seatd') == 'enabled'
 with_multiseatd = get_option('libseat-multiseatd') == 'enabled'
+with_contextd = get_option('libseat-seat-contextd') == 'enabled'
 with_builtin = get_option('libseat-builtin') == 'enabled'
 with_server = get_option('server') == 'enabled'
 
-if with_seatd or with_builtin or with_multiseatd
+if with_seatd or with_builtin or with_multiseatd or with_contextd
 	private_files += 'libseat/backend/seatd.c'
 endif
 
@@ -141,6 +142,11 @@ if with_multiseatd
 	libseat_c_args += '-DMULTISEATD_ENABLED=1'
 	private_files += 'libseat/backend/multiseatd.c'
 	private_deps += dependency('dbus-1')
+endif
+
+if with_contextd
+	libseat_c_args += '-DSEAT_CONTEXTD_ENABLED=1'
+	private_deps += dependency('lib-seat-context')
 endif
 
 logind = disabler()
@@ -202,6 +208,7 @@ install_headers('include/libseat.h')
 libseat_vars = {
 	'have_seatd': with_seatd.to_string(),
 	'have_multiseatd': with_multiseatd.to_string(),
+	'have_seat_contextd': with_contextd.to_string(),
 	'have_logind': logind.found().to_string(),
 	'have_builtin': with_builtin.to_string(),
 }
@@ -280,6 +287,15 @@ if with_seatd
 		['tests/seatd-eof.c'],
 		link_with: [lib],
 		include_directories: [include_directories('.', 'include')]))
+endif
+
+if with_contextd
+	contextd_test = executable('seat_contextd_test', ['tests/seat-contextd.c'],
+		c_args: ['-UNDEBUG'], link_with: [lib], dependencies: dependency('dbus-1'),
+		include_directories: [include_directories('.', 'include')])
+	test('seat-contextd', find_program('dbus-run-session'),
+		args: ['--config-file=' + meson.current_source_dir() / 'tests/multiseatd-bus.conf',
+			'--', contextd_test], timeout: 60)
 endif
 
 if with_multiseatd
@@ -362,6 +378,7 @@ endif
 summary({
 	'libseat-seatd': with_seatd,
 	'libseat-multiseatd': with_multiseatd,
+	'libseat-seat-contextd': with_contextd,
 	'libseat-builtin': with_builtin,
 	'libseat-systemd': logind.found() and logind.name() == 'libsystemd',
 	'libseat-elogind': logind.found() and logind.name() == 'libelogind',
