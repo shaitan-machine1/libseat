@@ -5,7 +5,7 @@ license in `LICENSE`. Native seat-contextd integration additions are
 GPL-3.0-only; see `LICENSES/GPL-3.0-only.txt`. Upstream notices are not replaced.
 
 The integration extends this maintained history from
-https://github.com/shaitan-machine1/seatd at
+https://github.com/shaitan-machine1/libseat at
 `42fe3abfdcaefd2d5cbd21f9db803b9da6a2ca6c`, reusing its seatd application
 transport rather than replacing libseat with Rust. The context SDK dependency
 is the installed public `lib-seat-context` interface.
