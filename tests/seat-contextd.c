@@ -68,14 +68,14 @@ static void service(int ready, int reject, uint64_t expected_cookie) {
 		assert(dbus_connection_read_write(bus, 100));
 		DBusMessage *m;
 		while ((m = dbus_connection_pop_message(bus))) {
-			if (dbus_message_is_method_call(m, "org.SGLogin.SeatContextd.Manager", "OpenConnection")) { request = m; break; }
+			if (dbus_message_is_method_call(m, "org.SGLogin.SeatContextd.Manager", "OpenService")) { request = m; break; }
 			dbus_message_unref(m);
 		}
 	}
 	assert(strcmp(dbus_message_get_path(request), "/org/SGLogin/SeatContextd") == 0);
-	assert(dbus_message_has_signature(request, "shay"));
+	assert(dbus_message_has_signature(request, "sayh"));
 	const char *selected; int authority; unsigned char *payload; int length;
-	assert(dbus_message_get_args(request, NULL, DBUS_TYPE_STRING, &selected, DBUS_TYPE_UNIX_FD, &authority, DBUS_TYPE_ARRAY, DBUS_TYPE_BYTE, &payload, &length, DBUS_TYPE_INVALID));
+	assert(dbus_message_get_args(request, NULL, DBUS_TYPE_STRING, &selected, DBUS_TYPE_ARRAY, DBUS_TYPE_BYTE, &payload, &length, DBUS_TYPE_UNIX_FD, &authority, DBUS_TYPE_INVALID));
 	assert(strcmp(selected, "seat-deviced") == 0 && length == 0);
 	uint64_t cookie; socklen_t size = sizeof cookie;
 	assert(getsockopt(authority, SOL_SOCKET, SO_COOKIE, &cookie, &size) == 0 && cookie == expected_cookie); close(authority);
@@ -85,8 +85,7 @@ static void service(int ready, int reject, uint64_t expected_cookie) {
 	else {
 		assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0);
 		reply = dbus_message_new_method_return(request);
-		const char *id = "01900000-0000-7000-8000-000000000001";
-		assert(dbus_message_append_args(reply, DBUS_TYPE_STRING, &id, DBUS_TYPE_UNIX_FD, &pair[1], DBUS_TYPE_INVALID));
+		assert(dbus_message_append_args(reply, DBUS_TYPE_UNIX_FD, &pair[1], DBUS_TYPE_INVALID));
 	}
 	assert(reply && dbus_connection_send(bus, reply, NULL)); dbus_message_unref(reply); dbus_message_unref(request);
 	if (!reject) close(pair[1]);
