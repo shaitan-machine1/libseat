@@ -16,7 +16,10 @@ bootstrap is not permission to fall through to device opens or another owner.
 The retained authority descriptor and `SEAT_CONTEXTD_AUTHORITY_FD` marker remain
 available to other trusted SDKs in the process, with CLOEXEC set. They must not
 be passed to ordinary application children. Broker connections are independent
-CLOEXEC descriptors.
+CLOEXEC descriptors. `libseat_switch_session()` on this backend uses the
+existing seatd switch request. Seat-deviced authorizes it only for a live,
+enabled connection on the VT-bound seat. A successful reply means the kernel
+accepted the request, not that the target VT is already active.
 
 The disposable context fixture covers actual private-bus acquisition and retained
 authority; root credentials are restricted to an explicitly isolated user/network

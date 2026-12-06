@@ -22,7 +22,8 @@ static void response(int fd, uint16_t op) { struct proto_header h = {.opcode = o
 static void wire(int fd) {
 	struct proto_header h;
 	exact(fd, &h, sizeof h); assert(h.opcode == CLIENT_OPEN_SEAT && h.size == 0);
-	const char name[] = "seat-empty";
+	const char name[] = "seat0";
+	int enabled = 0;
 	struct proto_server_seat_opened opened = {.seat_name_len = sizeof name};
 	h = (struct proto_header){.opcode = SERVER_SEAT_OPENED, .size = sizeof opened + sizeof name};
 	bytes(fd, &h, sizeof h); bytes(fd, &opened, sizeof opened); bytes(fd, name, sizeof name);
@@ -30,7 +31,20 @@ static void wire(int fd) {
 	for (;;) {
 		exact(fd, &h, sizeof h);
 		switch (h.opcode) {
-		case CLIENT_PING: response(fd, SERVER_PONG); response(fd, SERVER_ENABLE_SEAT); break;
+		case CLIENT_PING: response(fd, SERVER_PONG); response(fd, SERVER_ENABLE_SEAT); enabled = 1; break;
+		case CLIENT_SWITCH_SESSION: {
+			struct proto_client_switch_session req;
+			assert(h.size == sizeof req); exact(fd, &req, sizeof req);
+			if (enabled && req.session == 2) {
+				response(fd, SERVER_SESSION_SWITCHED);
+			} else {
+				assert(req.session == 2 || req.session == 64);
+				struct proto_server_error error = {.error_code = enabled ? EINVAL : EACCES};
+				struct proto_header rh = {.opcode = SERVER_ERROR, .size = sizeof error};
+				bytes(fd, &rh, sizeof rh); bytes(fd, &error, sizeof error);
+			}
+			break;
+		}
 		case CLIENT_OPEN_DEVICE: {
 			struct proto_client_open_device req; exact(fd, &req, sizeof req);
 			assert(req.path_len <= MAX_PATH_LEN && h.size == sizeof req + req.path_len);
@@ -51,7 +65,6 @@ static void wire(int fd) {
 		}
 		case CLIENT_DISABLE_SEAT: response(fd, SERVER_SEAT_DISABLED); break;
 		case CLIENT_CLOSE_SEAT: response(fd, SERVER_SEAT_CLOSED); return;
-		/* Native switch-session must fail locally, with siblings still usable. */
 		default: abort();
 		}
 	}
@@ -120,14 +133,16 @@ int main(void) {
 		assert(fcntl(authority[0], F_GETFD) & FD_CLOEXEC);
 		if (reject) assert(seat == NULL && events.enabled == 0);
 		else {
-			assert(seat && events.enabled == 0 && strcmp(libseat_seat_name(seat), "seat-empty") == 0);
+			assert(seat && events.enabled == 0 && strcmp(libseat_seat_name(seat), "seat0") == 0);
 			assert(fcntl(libseat_get_fd(seat), F_GETFD) & FD_CLOEXEC);
-			assert(libseat_switch_session(seat, 2) == -1 && errno == EOPNOTSUPP);
+			assert(libseat_switch_session(seat, 2) == -1 && errno == EACCES);
 			assert(libseat_dispatch(seat, 0) >= 0 && events.enabled == 0);
 			/* Explicit fixture activation trigger, not fabricated by libseat. */
 			response(libseat_get_fd(seat), CLIENT_PING);
 			for (int i = 0; i < 10 && events.enabled == 0; i++) assert(libseat_dispatch(seat, 100) >= 0);
 			assert(events.enabled > 0);
+			assert(libseat_switch_session(seat, 2) == 0);
+			assert(libseat_switch_session(seat, 64) == -1 && errno == EINVAL);
 			int device; int id = libseat_open_device(seat, "/dev/null", &device); assert(id == 7); close(device);
 			assert(libseat_close_device(seat, id) == 0);
 			for (int i = 0; i < 10 && events.disabled == 0; i++) assert(libseat_dispatch(seat, 100) >= 0);

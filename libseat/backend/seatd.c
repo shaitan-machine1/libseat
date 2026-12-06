@@ -640,12 +640,6 @@ static struct libseat *contextd_open_seat(const struct libseat_seat_listener *li
 	return _open_seat(listener, data, fd, &seat_contextd_impl, NULL);
 }
 
-static int contextd_switch_session(struct libseat *base, int session) {
-	(void)base;
-	(void)session;
-	errno = EOPNOTSUPP;
-	return -1;
-}
 #endif
 
 static int close_seat(struct libseat *base) {
@@ -878,7 +872,7 @@ const struct seat_impl seat_contextd_impl = {
 	.seat_name = seat_name,
 	.open_device = open_device,
 	.close_device = close_device,
-	.switch_session = contextd_switch_session,
+	.switch_session = switch_session,
 	.get_fd = get_fd,
 	.dispatch = dispatch,
 };
